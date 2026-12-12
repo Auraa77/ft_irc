@@ -1,8 +1,14 @@
 NAME = ircserv
 
 SRC = main.cpp \
+      Server/Server.cpp \
+      Client/Client.cpp \
+      Parser/Parser.cpp \
+      Commands/Commands.cpp \
+      Channel/Channel.cpp \
+      Channel/ChannelHooks.cpp
 
-OBJ = $(SRC:.cpp=.o)
+OBJ = $(SRC:%.cpp=obj/%.o)
 
 CPP = c++
 
@@ -13,15 +19,19 @@ all: $(NAME)
 $(NAME): $(OBJ)
 	$(CPP) $(CPPFLAGS) $(OBJ) -o $(NAME)
 
-%.o: %.cpp
-	$(CPP) $(CPPFLAGS) -c $< -o $@
+obj/%.o: %.cpp
+	@mkdir -p $(@D)
+	$(CPP) $(CPPFLAGS) -I. -MMD -MP -c $< -o $@
+
+-include $(OBJ:.o=.d)
 
 clean:
-	rm -f $(OBJ) 
+	rm -rf obj
 
 fclean: clean
 	rm -f $(NAME)
 
-re: fclean all
+re: fclean
+	$(MAKE) all
 
 .PHONY: all clean fclean re
