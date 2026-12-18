@@ -1,4 +1,4 @@
-#include "Commands/Commands.hpp"
+#include "../Commands/Commands.hpp"
 
 // Replace each placeholder when its implementation is ready.
 void cmdJoin(Server &, Client &, const Params &) {}

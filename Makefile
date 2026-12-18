@@ -1,4 +1,4 @@
-NAME = ircserv
+NAME = PmergeMe
 
 SRC = main.cpp \
       Server/Server.cpp \
@@ -8,7 +8,7 @@ SRC = main.cpp \
       Channel/Channel.cpp \
       Channel/ChannelHooks.cpp
 
-OBJ = $(SRC:%.cpp=obj/%.o)
+OBJ = $(SRC:.cpp=.o)
 
 CPP = c++
 
@@ -19,14 +19,11 @@ all: $(NAME)
 $(NAME): $(OBJ)
 	$(CPP) $(CPPFLAGS) $(OBJ) -o $(NAME)
 
-obj/%.o: %.cpp
-	@mkdir -p $(@D)
-	$(CPP) $(CPPFLAGS) -I. -MMD -MP -c $< -o $@
-
--include $(OBJ:.o=.d)
+%.o: %.cpp PmergeMe.hpp
+	$(CPP) $(CPPFLAGS) -c $< -o $@
 
 clean:
-	rm -rf obj
+	rm -f $(OBJ) 
 
 fclean: clean
 	rm -f $(NAME)

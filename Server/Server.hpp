@@ -1,8 +1,8 @@
 #ifndef SERVER_HPP
 #define SERVER_HPP
 
-#include "Client/Client.hpp"
-#include "Channel/Channel.hpp"
+#include "../Client/Client.hpp"
+#include "../Channel/Channel.hpp"
 #include <map>
 #include <poll.h>
 #include <vector>
