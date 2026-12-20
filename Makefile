@@ -6,7 +6,8 @@ SRC = main.cpp \
       Parser/Parser.cpp \
       Commands/Commands.cpp \
       Channel/Channel.cpp \
-      Channel/ChannelHooks.cpp
+      Channel/ChannelHooks.cpp \
+      Channel/Mode.cpp
 
 OBJ = $(SRC:%.cpp=obj/%.o)
 

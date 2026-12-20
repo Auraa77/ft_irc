@@ -63,28 +63,61 @@ void Server::acceptClient() {
     }
 }
 
+// Defer destruction until cleanup: a broadcast may still be iterating members.
+static void drop(Client &c) {
+    c.closing = true;
+    c.pending = 0;
+}
+
 void Server::sendLine(Client &c, const std::string &line) {
+    const size_t limit = 16 * 1024 * 1024;
+    const size_t chunkSize = 32 * 1024;
     if (c.closing)
         return;
-    if (c.output.size() >= 65536) {
-        c.output.clear();
-        disconnect(c, "Send queue exceeded");
-        return;
+    const size_t length = line.size() > 510 ? 510 : line.size();
+    try {
+        if (length + 2 > limit - c.pending) {
+            drop(c);
+            c.quitReason = "Send queue exceeded";
+            return;
+        }
+        if (c.output.size() + length + 2 > chunkSize) {
+            c.chunks.push_back(std::string());
+            c.chunks.back().swap(c.output);
+        }
+        c.output.append(line, 0, length);
+        c.output += "\r\n";
+        c.pending += length + 2;
+    } catch (const std::bad_alloc &) {
+        drop(c);
     }
-    c.output += line.substr(0, 510) + "\r\n";
 }
 
 void Server::flush(Client &c) {
-    ssize_t n = send(c.fd, c.output.data(), c.output.size(), 0);
-    if (n > 0)
-        c.output.erase(0, n);
+    const std::string &front = c.chunks.empty() ? c.output : c.chunks.front();
+    ssize_t n = send(c.fd, front.data() + c.outputOffset, front.size() - c.outputOffset, 0);
+    if (n <= 0) {
+        drop(c);
+        return;
+    }
+    c.pending -= n;
+    c.outputOffset += n;
+    if (c.outputOffset == front.size()) {
+        c.outputOffset = 0;
+        if (c.chunks.empty())
+            c.output.clear();
+        else
+            c.chunks.pop_front();
+    }
 }
 
 void Server::receive(Client &c) {
     char buffer[4096];
     ssize_t n = recv(c.fd, buffer, sizeof(buffer), 0);
-    if (n < 0)
+    if (n < 0) {
+        drop(c);
         return;
+    }
     if (n == 0) {
         disconnect(c, "Connection closed");
         return;
@@ -116,9 +149,13 @@ void Server::cleanup() {
     for (size_t i = fds.size() - 1; i > 0; --i) {
         Clients::iterator it = clients.find(fds[i].fd);
         Client &c = it->second;
-        if (!c.closing || !c.output.empty())
+        if (!c.closing || c.pending)
             continue;
-        cleanupChannels(*this, c);
+        try {
+            cleanupChannels(*this, c);
+        } catch (const std::bad_alloc &) {
+            forgetClient(*this, c);
+        }
         close(c.fd);
         clients.erase(it);
         fds[i] = fds.back();
@@ -128,13 +165,17 @@ void Server::cleanup() {
 
 void Server::run() {
     while (!stopping) {
+        int timeout = 1000;
         for (size_t i = 1; i < fds.size(); ++i) {
             Client &c = clients.find(fds[i].fd)->second;
             fds[i].events = c.closing ? 0 : POLLIN;
-            if (!c.output.empty())
+            if (c.pending)
                 fds[i].events |= POLLOUT;
+            // Drain final replies only while the socket is immediately writable.
+            if (c.closing)
+                timeout = 0;
         }
-        if (poll(&fds[0], fds.size(), 1000) < 0) {
+        if (poll(&fds[0], fds.size(), timeout) < 0) {
             if (errno == EINTR)
                 continue;
             throw std::runtime_error("poll failed");
@@ -146,19 +187,18 @@ void Server::run() {
         for (size_t i = fds.size() - 1; i > 0; --i) {
             short events = fds[i].revents;
             Client &c = clients.find(fds[i].fd)->second;
-            if (events & (POLLERR | POLLHUP | POLLNVAL)) {
-                c.closing = true;
-                c.output.clear();
+            if ((events & (POLLERR | POLLHUP | POLLNVAL))
+                || (c.closing && !(events & POLLOUT))) {
+                drop(c);
                 continue;
             }
             try {
                 if ((events & POLLIN) && !c.closing)
                     receive(c);
-                if ((events & POLLOUT) && !c.output.empty())
+                if ((events & POLLOUT) && c.pending)
                     flush(c);
             } catch (const std::bad_alloc &) {
-                c.closing = true;
-                c.output.clear();
+                drop(c);
             }
         }
         cleanup();
