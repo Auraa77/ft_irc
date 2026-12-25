@@ -163,43 +163,68 @@ void Server::cleanup() {
     }
 }
 
-void Server::run() {
-    while (!stopping) {
-        int timeout = 1000;
-        for (size_t i = 1; i < fds.size(); ++i) {
-            Client &c = clients.find(fds[i].fd)->second;
-            fds[i].events = c.closing ? 0 : POLLIN;
-            if (c.pending)
-                fds[i].events |= POLLOUT;
-            // Drain final replies only while the socket is immediately writable.
-            if (c.closing)
-                timeout = 0;
+int Server::preparePoll()
+{
+    int timeout = 1000;
+    // Index 0 is the listening socket. Only clients have output queues.
+    for (size_t i = 1; i < fds.size(); ++i)
+    {
+        const Client &client = clients.find(fds[i].fd)->second;
+        fds[i].events = POLLIN;
+        if (client.closing)
+        {
+            // Try to deliver the last reply without waiting for a slow client.
+            fds[i].events = 0;
+            timeout = 0;
         }
-        if (poll(&fds[0], fds.size(), timeout) < 0) {
+        if (client.pending > 0)
+            fds[i].events |= POLLOUT;
+    }
+    return timeout;
+}
+
+void Server::handleClientEvents(Client &client, short events)
+{
+    if (events & (POLLERR | POLLHUP | POLLNVAL))
+        return drop(client);
+    if (client.closing && !(events & POLLOUT))
+        return drop(client);
+
+    try
+    {
+        if ((events & POLLIN) && !client.closing)
+            receive(client);
+        if ((events & POLLOUT) && client.pending > 0)
+            flush(client);
+    }
+    catch (const std::bad_alloc &)
+    {
+        drop(client);
+    }
+}
+
+void Server::run()
+{
+    while (!stopping)
+    {
+        int timeout = preparePoll();
+        if (poll(&fds[0], fds.size(), timeout) < 0)
+        {
             if (errno == EINTR)
                 continue;
             throw std::runtime_error("poll failed");
         }
         if (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL))
             throw std::runtime_error("listener failed");
+        size_t polledCount = fds.size();
         if (fds[0].revents & POLLIN)
             acceptClient();
-        for (size_t i = fds.size() - 1; i > 0; --i) {
-            short events = fds[i].revents;
-            Client &c = clients.find(fds[i].fd)->second;
-            if ((events & (POLLERR | POLLHUP | POLLNVAL))
-                || (c.closing && !(events & POLLOUT))) {
-                drop(c);
-                continue;
-            }
-            try {
-                if ((events & POLLIN) && !c.closing)
-                    receive(c);
-                if ((events & POLLOUT) && c.pending)
-                    flush(c);
-            } catch (const std::bad_alloc &) {
-                drop(c);
-            }
+
+        // New clients must wait for the next poll before any I/O.
+        for (size_t i = polledCount - 1; i > 0; --i)
+        {
+            Client &client = clients.find(fds[i].fd)->second;
+            handleClientEvents(client, fds[i].revents);
         }
         cleanup();
     }

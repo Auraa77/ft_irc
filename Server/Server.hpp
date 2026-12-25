@@ -29,6 +29,8 @@ private:
     Clients clients;
     Channels rooms;
     std::vector<pollfd> fds;
+    int preparePoll();
+    void handleClientEvents(Client &client, short events);
     void acceptClient();
     void receive(Client &client);
     void flush(Client &client);

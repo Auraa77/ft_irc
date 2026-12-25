@@ -85,35 +85,63 @@ static void helpBot(Server &s, Client &c, const std::string &text) {
     s.sendLine(c, ":HelpBot!bot@" + s.name + " PRIVMSG " + c.nick + " :" + answer);
 }
 
-static void message(Server &s, Client &c, const Params &p, bool silent) {
-    if (p.empty() || p[0].find_first_not_of(',') == std::string::npos)
-        return silent ? (void)0 : reply(s, c, ERR_NORECIPIENT, ":No recipient given (PRIVMSG)");
-    if (p.size() < 2 || p[1].empty())
-        return silent ? (void)0 : reply(s, c, ERR_NOTEXTTOSEND, ":No text to send");
-    std::istringstream targets(p[0]);
+static void sendToChannel(Server &server, Client &sender, const std::string &target,
+                          const std::string &line, bool isNotice)
+{
+    Channel *channel = server.findChannel(target);
+    if (channel && isMember(*channel, sender))
+        broadcast(server, *channel, line, &sender);
+    else if (!isNotice && !channel)
+        reply(server, sender, ERR_NOSUCHCHANNEL, target + " :No such channel");
+    else if (!isNotice)
+        reply(server, sender, ERR_CANNOTSENDTOCHAN, target + " :Cannot send to channel");
+}
+
+static void sendToUser(Server &server, Client &sender, const std::string &target,
+                       const std::string &line, bool isNotice)
+{
+    Client *recipient = server.findClient(target);
+    if (recipient && recipient->registered)
+        server.sendLine(*recipient, line);
+    else if (!isNotice)
+        reply(server, sender, ERR_NOSUCHNICK, target + " :No such nick");
+}
+
+static void message(Server &server, Client &sender, const Params &params, bool isNotice)
+{
+    // IRC forbids automatic replies to NOTICE, including errors.
+    if (params.empty() || params[0].find_first_not_of(',') == std::string::npos)
+    {
+        if (!isNotice)
+            reply(server, sender, ERR_NORECIPIENT, ":No recipient given (PRIVMSG)");
+        return;
+    }
+    if (params.size() < 2 || params[1].empty())
+    {
+        if (!isNotice)
+            reply(server, sender, ERR_NOTEXTTOSEND, ":No text to send");
+        return;
+    }
+
+    std::istringstream targets(params[0]);
+    const std::string &text = params[1];
+    const std::string command = isNotice ? " NOTICE " : " PRIVMSG ";
+    const std::string prefix = ":" + sender.prefix() + command;
     std::string target;
-    while (!c.closing && std::getline(targets, target, ',')) {
+    while (!sender.closing && std::getline(targets, target, ','))
+    {
         if (target.empty())
             continue;
-        std::string line = ":" + c.prefix() + (silent ? " NOTICE " : " PRIVMSG ") + target + " :" + p[1];
-        if (target[0] == '#' || target[0] == '&') {
-            Channel *room = s.findChannel(target);
-            if (room && isMember(*room, c))
-                broadcast(s, *room, line, &c);
-            else if (!silent && !room)
-                reply(s, c, ERR_NOSUCHCHANNEL, target + " :No such channel");
-            else if (!silent)
-                reply(s, c, ERR_CANNOTSENDTOCHAN, target + " :Cannot send to channel");
-        } else if (uppercase(target) == "HELPBOT") {
-            if (!silent)
-                helpBot(s, c, p[1]);
-        } else {
-            Client *dest = s.findClient(target);
-            if (dest && dest->registered)
-                s.sendLine(*dest, line);
-            else if (!silent)
-                reply(s, c, ERR_NOSUCHNICK, target + " :No such nick");
+        std::string line = prefix + target + " :" + text;
+        if (target[0] == '#' || target[0] == '&')
+            sendToChannel(server, sender, target, line, isNotice);
+        else if (uppercase(target) == "HELPBOT")
+        {
+            if (!isNotice)
+                helpBot(server, sender, text);
         }
+        else
+            sendToUser(server, sender, target, line, isNotice);
     }
 }
 
@@ -155,9 +183,11 @@ static void cap(Server &s, Client &c, const Params &p) {
         s.sendLine(c, prefix + " NAK :" + (p.size() > 1 ? p[1] : ""));
 }
 
+typedef void (*CommandHandler)(Server &, Client &, const Params &);
+
 struct Command {
     const char *name;
-    void (*handler)(Server &, Client &, const Params &);
+    CommandHandler handler;
     bool beforeRegistration;
 };
 
@@ -171,15 +201,22 @@ void dispatch(Server &s, Client &c, const std::string &line) {
         {"TOPIC", cmdTopic, false}, {"KICK", cmdKick, false},
         {"INVITE", cmdInvite, false}, {"MODE", cmdMode, false}
     };
-    Message msg = parseLine(line);
-    if (msg.command.empty())
+    const size_t commandCount = sizeof(table) / sizeof(table[0]);
+    Message message = parseLine(line);
+    if (message.command.empty())
         return;
-    for (size_t i = 0; i < sizeof(table) / sizeof(table[0]); ++i) {
-        if (msg.command == table[i].name && (c.registered || table[i].beforeRegistration))
-            return table[i].handler(s, c, msg.params);
+    for (size_t i = 0; i < commandCount; ++i)
+    {
+        const Command &command = table[i];
+        if (message.command != command.name)
+            continue;
+        if (!c.registered && !command.beforeRegistration)
+            break;
+        command.handler(s, c, message.params);
+        return;
     }
     if (!c.registered)
         reply(s, c, ERR_NOTREGISTERED, ":You have not registered");
     else
-        reply(s, c, ERR_UNKNOWNCOMMAND, msg.command + " :Unknown command");
+        reply(s, c, ERR_UNKNOWNCOMMAND, message.command + " :Unknown command");
 }
