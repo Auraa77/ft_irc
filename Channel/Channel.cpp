@@ -1,4 +1,4 @@
-#include "Commands/Commands.hpp"
+#include "../Commands/Commands.hpp"
 #include <new>
 
 Channel::Channel() : inviteOnly(false), topicLocked(true), limit(0) {}

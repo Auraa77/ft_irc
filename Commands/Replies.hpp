@@ -1,7 +1,7 @@
 #ifndef REPLIES_HPP
 #define REPLIES_HPP
 
-#include "Server/Server.hpp"
+#include "../Server/Server.hpp"
 
 enum Numeric {
     RPL_WELCOME = 1, RPL_YOURHOST = 2, RPL_CREATED = 3, RPL_MYINFO = 4,

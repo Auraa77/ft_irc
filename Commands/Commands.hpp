@@ -1,8 +1,8 @@
 #ifndef COMMANDS_HPP
 #define COMMANDS_HPP
 
-#include "Server/Server.hpp"
-#include "Parser/Parser.hpp"
+#include "../Server/Server.hpp"
+#include "../Parser/Parser.hpp"
 
 void dispatch(Server &, Client &, const std::string &line);
 

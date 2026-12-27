@@ -1,5 +1,5 @@
-#include "Commands/Commands.hpp"
-#include "Commands/Replies.hpp"
+#include "../Commands/Commands.hpp"
+#include "../Commands/Replies.hpp"
 #include <climits>
 #include <sstream>
 

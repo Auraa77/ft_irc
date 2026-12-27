@@ -1,6 +1,5 @@
-#include "Commands/Commands.hpp"
-
-#include "Commands/Replies.hpp"
+#include "../Commands/Commands.hpp"
+#include "../Commands/Replies.hpp"
 #include <sstream>
 
 static void names(Server &s, Client &c, const Channel &room) {

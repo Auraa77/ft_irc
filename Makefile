@@ -9,7 +9,7 @@ SRC = main.cpp \
       Channel/ChannelHooks.cpp \
       Channel/Mode.cpp
 
-OBJ = $(SRC:%.cpp=obj/%.o)
+OBJ = $(SRC:.cpp=.o)
 
 CPP = c++
 
@@ -20,19 +20,15 @@ all: $(NAME)
 $(NAME): $(OBJ)
 	$(CPP) $(CPPFLAGS) $(OBJ) -o $(NAME)
 
-obj/%.o: %.cpp
-	@mkdir -p $(@D)
-	$(CPP) $(CPPFLAGS) -I. -MMD -MP -c $< -o $@
-
--include $(OBJ:.o=.d)
+%.o: %.cpp
+	$(CPP) $(CPPFLAGS) -c $< -o $@
 
 clean:
-	rm -rf obj
+	rm -f $(OBJ) 
 
 fclean: clean
 	rm -f $(NAME)
 
-re: fclean
-	$(MAKE) all
+re: fclean all
 
 .PHONY: all clean fclean re
